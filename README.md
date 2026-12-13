@@ -1,142 +1,186 @@
-# UART
-# UART Communication System – TX and RX
+# UART Transmitter and Receiver Design & Verification using Verilog/SystemVerilog
 
-## 1. Project Overview
+## Overview
 
-This project implements a UART (Universal Asynchronous Receiver/Transmitter) communication system using Verilog/SystemVerilog RTL.
+This project implements a Universal Asynchronous Receiver-Transmitter (UART) using Verilog RTL and SystemVerilog testbenches.
 
-The design consists of two independent modules:
+The project covers both UART Transmitter (TX) and UART Receiver (RX) designs. The transmitter converts parallel data into a serial bit stream, while the receiver detects and reconstructs incoming serial data into parallel form.
 
-- **UART Transmitter (TX):** Converts parallel data into serial data for transmission.
-- **UART Receiver (RX):** Receives serial data and reconstructs the original parallel data.
+The objective of this project is to understand UART communication, RTL design, finite state machines, baud-rate generation, sequential logic, and functional verification.
 
-The project focuses on understanding UART communication, baud rate generation, finite state machines (FSM), serial data transmission, and reception.
+## Project Features
 
-## 2. Design Specifications
+### UART Transmitter (TX)
 
-| Parameter | Configuration |
+- Configurable clock frequency and baud rate.
+- Baud-rate generator for serial data transmission.
+- FSM-based transmission control.
+- Parallel-to-serial data conversion.
+- LSB-first data transmission.
+- Start bit and stop bit generation.
+- Bit counter for tracking transmitted data bits.
+
+### UART Receiver (RX)
+
+- Two-flip-flop synchronizer for asynchronous RX input.
+- Falling-edge-based start bit detection.
+- Half-bit timing for start-bit validation.
+- Baud-rate generator with half-bit and full-bit timing.
+- FSM-based reception control.
+- Serial-to-parallel data conversion.
+- 8-bit data reception, LSB first.
+- Optional parity checking (even parity implementation).
+
+## UART Frame Format
+
+The UART frame follows the standard asynchronous serial communication format.
+
+| Field | Description |
 |---|---|
+| Idle | Logic HIGH |
+| Start Bit | Logic LOW |
+| Data Bits | 8 bits, LSB first |
+| Parity Bit | Optional |
+| Stop Bit | Logic HIGH |
+
+**Current configuration:** 9600 baud, 50 MHz clock, 8 data bits, no parity for the initial verification tests, and one stop bit.
+
+## Design Architecture
+
+### Transmitter Architecture
+
+The TX design consists of the following modules:
+
+| Module | Function |
+|---|---|
+| `baud_gen` | Generates baud-rate timing |
+| `shift_reg` | Shifts parallel data into serial format |
+| `bit_counter` | Tracks transmitted bits |
+| `uart_tx_fsm` | Controls transmission sequence |
+| `top` | Integrates the transmitter modules |
+
+### Receiver Architecture
+
+The RX design consists of the following modules:
+
+| Module | Function |
+|---|---|
+| `synchronizer` | Synchronizes asynchronous RX input |
+| `start_bit_detector` | Detects the falling edge of the start bit |
+| `baud_gen` | Generates half-bit and full-bit timing |
+| `uart_fsm` | Controls the reception sequence |
+| `bit_counter` | Tracks received data bits |
+| `shift_reg` | Converts serial data into parallel data |
+| `parity_checker` | Checks received parity |
+| `uart_rx_top` | Integrates the receiver modules |
+
+## Simulation Configuration
+
+| Parameter | Value |
+|---|---:|
 | Clock Frequency | 50 MHz |
+| Clock Period | 20 ns |
 | Baud Rate | 9600 |
+| Baud Divider | 5208 |
+| Bit Period | 104.16 µs |
 | Data Width | 8 bits |
-| Data Transmission | LSB First |
-| Start Bit | 1 bit |
-| Stop Bit | 1 bit |
-| Parity | Optional in RX design |
+| Data Order | LSB First |
 
-## 3. UART Transmitter (TX)
+## Verification
 
-The transmitter converts 8-bit parallel input data into serial output.
+SystemVerilog testbenches are used for functional verification. The TX and RX testbenches are maintained separately.
 
-### TX Modules
+### TX Verification
 
-- **baud_gen:** Generates baud-rate timing pulses using the system clock.
-- **shift_reg:** Stores and shifts the input data, transmitting the least significant bit first.
-- **bit_counter:** Tracks the number of transmitted data bits.
-- **uart_tx_fsm:** Controls the transmission sequence through IDLE, START, DATA, and STOP states.
-- **top:** Integrates the transmitter modules.
+The transmitter was verified using the following data patterns:
 
-### TX Operation
+| Test Case | Input Data | Result |
+|---|---|---|
+| 1 | `8'hA5` | PASS |
+| 2 | `8'h5A` | PASS |
+| 3 | `8'h3C` | PASS |
+| 4 | `8'hF0` | PASS |
+| 5 | `8'h55` | PASS |
 
-1. Waits for a transmission request.
-2. Loads the input data into the shift register.
-3. Generates the start bit.
-4. Transmits 8 data bits, LSB first.
-5. Generates the stop bit.
-6. Returns to the idle state.
+**TX Verification Summary:**
+- Total Tests: 5
+- Passed: 5
+- Failed: 0
 
-## 4. UART Receiver (RX)
+The testbench checks start-bit generation, LSB-first data transmission, and stop-bit generation.
 
-The receiver captures incoming serial data and reconstructs the original 8-bit parallel data.
+### RX Verification
 
-### RX Modules
+The receiver testbench is designed to verify:
 
-- **synchronizer:** Synchronizes the incoming serial signal with the receiver clock.
-- **start_bit_detector:** Detects the beginning of an incoming UART frame.
-- **baud_gen:** Generates baud-rate and half-bit timing signals.
-- **uart_fsm:** Controls the reception process using IDLE, START, DATA, PARITY, STOP, and DONE states.
-- **bit_counter:** Tracks the received data bits.
-- **shift_reg:** Reconstructs the received parallel data.
-- **parity_checker:** Performs XOR-based parity checking when parity is enabled.
+- Start-bit detection.
+- Start-bit validation.
+- LSB-first data reception.
+- 8-bit parallel data reconstruction.
+- `data_valid` generation.
+- Received data comparison against expected data.
 
-### RX Operation
+The planned test patterns are `A5`, `5A`, `3C`, `F0`, and `55`.
 
-1. Synchronizes the incoming serial data.
-2. Detects the start bit.
-3. Uses baud-rate timing to sample incoming data.
-4. Receives 8 data bits and reconstructs the parallel output.
-5. Supports an optional parity-checking path.
-6. Processes the stop bit and completes reception.
+**RX functional verification is currently in progress.**
 
-## 5. Tools and Technologies
+## Tools Used
 
-- Verilog / SystemVerilog
-- RTL Design
-- Finite State Machines (FSM)
-- Digital Design
-- UART Serial Communication
+- Verilog HDL
+- SystemVerilog
+- QuestaSim 2025.2
+- EDA Playground
+- EPWave / VCD waveform viewer
 
-## 6. Verification Plan
+## How to Run the Simulation
 
-The planned verification activities include:
+Compile the RTL and testbench files using QuestaSim.
 
-- UART TX data transmission testing.
-- UART RX data reception testing.
-- Baud-rate timing verification.
-- LSB-first data transmission and reception.
-- Start and stop bit checking.
-- Optional parity testing in RX.
-- Different input data pattern testing.
-- UART TX-to-RX loopback testing.
+### TX Simulation
 
-## 7. Project Structure
-
-```text
-UART-Communication-System/
-│
-├── rtl/
-│   ├── uart_tx/
-│   │   ├── baud_gen.sv
-│   │   ├── shift_reg.sv
-│   │   ├── bit_counter.sv
-│   │   ├── uart_tx_fsm.sv
-│   │   └── uart_tx_top.sv
-│   │
-│   └── uart_rx/
-│       ├── synchronizer.sv
-│       ├── start_bit_detector.sv
-│       ├── baud_gen.sv
-│       ├── uart_fsm.sv
-│       ├── bit_counter.sv
-│       ├── shift_reg.sv
-│       └── parity_checker.sv
-│
-├── tb/
-│   ├── tb_uart_tx.sv
-│   ├── tb_uart_rx.sv
-│   └── tb_uart_loopback.sv
-│
-├── docs/
-│
-└── README.md
+```bash
+vlib work
+vlog -sv uart_tx_design.sv uart_tx_tb.sv
+vsim -c uart_tx_tb -do "run -all; quit"
 ```
 
-## 8. Current Project Status
+### RX Simulation
 
-**Status: RTL Development and Debugging in Progress**
+```bash
+vlib work
+vlog -sv uart_rx_design.sv uart_rx_tb.sv
+vsim -c uart_rx_tb -do "run -all; quit"
+```
 
-The UART TX and RX RTL modules have been developed. Compilation, functional debugging, and self-checking testbench development are the next steps.
+Waveform files can be generated using `$dumpfile` and `$dumpvars` in the testbenches.
 
-## 9. Learning Objectives
+## Learning Outcomes
 
-- Understand UART serial communication.
-- Design baud-rate generators.
-- Implement FSM-based transmitter and receiver architectures.
-- Understand serial-to-parallel and parallel-to-serial conversion.
-- Develop RTL debugging and verification skills.
+Through this project, I worked on:
 
----
+- Understanding UART serial communication.
+- Designing baud-rate generators.
+- Implementing FSM-based RTL architectures.
+- Understanding synchronous sequential logic.
+- Implementing serial-to-parallel and parallel-to-serial conversion.
+- Handling asynchronous input synchronization.
+- Developing SystemVerilog testbenches.
+- Performing functional checks using scoreboards.
+- Debugging RTL behaviour using simulation logs and waveforms.
 
-**Author:** Ankush Pandey
+## Future Improvements
 
-**Project:** UART Communication System – TX and RX
+- Complete RX functional verification.
+- Implement TX-RX loopback verification.
+- Verify parity-enabled communication.
+- Add framing-error detection.
+- Add reset and invalid-frame test scenarios.
+- Improve parameterization for different baud rates and data widths.
+- Add SystemVerilog assertions and functional coverage.
+
+## Author
+
+**Ankush Pandey**
+
+B.Tech | VLSI Design & Verification Enthusiast
+
