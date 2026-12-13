@@ -1,21 +1,23 @@
+
 /////////////////////////BAUD_GEN///////////////////////////
 module baud_gen(
     input clk,
     input rst,
+    input restart,
     output reg baud_tick
 );
 
-parameter clk_fre   = 50000000;
-parameter baud_rate = 9600;
+  	  parameter clk_fre   = 50000000;//(clk_freq = 50KHz)
+      parameter baud_rate = 9600;
 
-localparam DIVIDER   = clk_fre/baud_rate;
-localparam cnt_width = $clog2(DIVIDER);
+      localparam DIVIDER   = clk_fre/baud_rate;
+      localparam cnt_width = $clog2(DIVIDER);//(to convert it into relevent width)
 
-reg [cnt_width-1:0] count;
+      reg [cnt_width-1:0] count;
 
 always @(posedge clk)
 begin
-    if(rst)
+  if(rst || restart)//at restart count start from zero
     begin
         count <= 0;
         baud_tick <= 0;
@@ -36,6 +38,7 @@ end
 
 endmodule
 
+//////////////shift register////////
 
 module shift_reg #(parameter W=8)
 (
@@ -47,7 +50,7 @@ module shift_reg #(parameter W=8)
     output tx_data
 );
 
-reg [W-1:0] shift_reg;
+	reg [W-1:0] shift_reg;
 
 assign tx_data = shift_reg[0];
 
@@ -66,14 +69,19 @@ end
 
 endmodule
 
-module bit_counter
+
+/////////bit counter//////
+module bit_counter #(
+    parameter W = 8,
+    parameter COUNT_WIDTH = (W <= 1) ? 1 : $clog2(W)
+)
 (
     input clk,
     input rst,
     input shift,
 
     output reg done,
-    output reg [3:0] bit_count
+  	output reg [COUNT_WIDTH - 1:0] bit_count
 );
 
 always @(posedge clk)
@@ -87,7 +95,7 @@ begin
     end
     else if(shift)
     begin
-        if(bit_count == 7)
+      if(bit_count == W-1)
         begin
             bit_count <= 0;
             done <= 1;
@@ -98,7 +106,7 @@ begin
 end
 
 endmodule
-//===========================FSM==================================
+//===========================FSM=============================
 module uart_tx_fsm
 (
     input clk,
@@ -107,9 +115,12 @@ module uart_tx_fsm
     input tx_start,
     input baud_tick,
     input done,
+    input tx_data,
 
     output reg load,
-    output reg shift
+    output reg shift,
+    output reg tx,
+    output reg baud_restart
 );
 
 localparam IDLE  = 2'b00;
@@ -121,9 +132,7 @@ reg [1:0] state,next_state;
 
 reg load_done;
 
-/////////////////////////
-// State Register
-/////////////////////////
+//////////////////////// State Register/////////////////////////
 
 always @(posedge clk)
 begin
@@ -200,16 +209,22 @@ begin
 
     load  = 0;
     shift = 0;
+    tx    = 0; 
+    baud_restart = 0;
 
     case(state)
 
     IDLE:
     begin
+      tx = 1;
+      
+      if(tx_start)
+        baud_restart = 1;
     end
 
     START:
     begin
-
+      tx = 0;
         if(!load_done)
             load = 1;
 
@@ -217,7 +232,8 @@ begin
 
     DATA:
     begin
-
+      tx = tx_data;
+      
         if(baud_tick)
             shift = 1;
 
@@ -225,7 +241,11 @@ begin
 
     STOP:
     begin
+      tx = 1;
     end
+      default: begin
+        tx = 1;
+      end
 
     endcase
 
@@ -242,17 +262,18 @@ module top #(parameter W = 8)
     input [W-1:0] data_in,
     output tx
 );
-
+localparam COUNT_WIDTH = (W <= 1) ? 1 : $clog2(W);
 /////////////////////////
 // Internal Wires
 /////////////////////////
 
-wire baud_tick;
-wire load;
-wire shift;
-wire done;
-wire tx_data;
-wire [3:0] bit_count;
+  wire baud_tick;
+  wire load;
+  wire shift;
+  wire done;
+  wire tx_data;
+  wire [COUNT_WIDTH-1:0] bit_count;
+  wire baud_restart;
 
 /////////////////////////
 // Baud Generator
@@ -261,7 +282,8 @@ wire [3:0] bit_count;
 baud_gen b1(
     .clk(clk),
     .rst(rst),
-    .baud_tick(baud_tick)
+    .baud_tick(baud_tick),
+    .restart(baud_restart)
 );
 
 /////////////////////////
@@ -281,7 +303,7 @@ shift_reg #(.W(W)) s1(
 // Bit Counter
 /////////////////////////
 
-bit_counter b2(
+  bit_counter #(.W(W)) b2(
     .clk(clk),
     .rst(rst),
     .shift(shift),
@@ -302,7 +324,8 @@ uart_tx_fsm u1(
     .tx_data(tx_data),
     .load(load),
     .shift(shift),
-    .tx(tx)
+    .tx(tx),
+    .baud_restart(baud_restart)
 );
 
 endmodule
