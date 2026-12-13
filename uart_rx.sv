@@ -1,4 +1,139 @@
-// Code your design here
+//===========================Top Module=========================
+module uart_rx_top #(
+    parameter CLK_FREQ  = 50_000_000,
+    parameter BAUD_RATE = 9_600
+)(
+    input wire clk,
+    input wire rst,
+    input wire rx,
+    input wire parity_en,
+
+    output wire [7:0] data_out,
+    output wire data_valid,
+    output wire parity_error
+);
+
+    
+    // Internal wires
+    
+
+    wire rx_sync;
+    wire start_detect;
+
+    wire baud_en;
+    wire baud_restart;
+    wire baud_tick;
+    wire half_tick;
+
+    wire shift_en;
+    wire bit_cnt_en;
+    wire bit_done;
+    wire [2:0] bit_count;
+
+    wire parity_check;
+
+    
+    // 1. Synchronizer
+    
+
+    synchronizer u_sync (
+        .clk(clk),
+        .rst(rst),
+        .rx(rx),
+        .rx_sync(rx_sync)
+    );
+
+    
+    // 2. Start Bit Detector
+    
+
+    start_bit_detector u_start (
+        .clk(clk),
+        .rst(rst),
+        .rx_sync(rx_sync),
+        .start_detect(start_detect)
+    );
+
+    
+    // 3. Baud Generator
+    
+
+    baud_gen #(
+        .CLK_FREQ(CLK_FREQ),
+        .BAUD_RATE(BAUD_RATE)
+    ) u_baud (
+        .clk(clk),
+        .rst(rst),
+        .baud_en(baud_en),
+        .baud_restart(baud_restart),
+        .baud_tick(baud_tick),
+        .half_tick(half_tick)
+    );
+
+    
+    // 4. UART FSM
+    
+
+    uart_fsm u_fsm (
+        .clk(clk),
+        .rst(rst),
+        .start_detect(start_detect),
+        .half_tick(half_tick),
+        .baud_tick(baud_tick),
+        .rx_sync(rx_sync),
+        .bit_done(bit_done),
+        .parity_en(parity_en),
+
+        .baud_en(baud_en),
+        .baud_restart(baud_restart),
+        .shift_en(shift_en),
+        .bit_cnt_en(bit_cnt_en),
+        .data_valid(data_valid),
+        .parity_check(parity_check)
+    );
+
+    
+    // 5. Bit Counter
+    
+
+    bit_counter u_counter (
+        .clk(clk),
+        .rst(rst),
+        .bit_cnt_en(bit_cnt_en),
+        .bit_count(bit_count),
+        .bit_done(bit_done)
+    );
+
+    
+    // 6. Shift Register
+    
+
+    shift_reg u_shift (
+        .clk(clk),
+        .rst(rst),
+        .shift_en(shift_en),
+        .rx_sync(rx_sync),
+        .data_out(data_out)
+    );
+
+    
+    // 7. Parity Checker
+   
+
+    parity_checker u_parity (
+        .clk(clk),
+        .rst(rst),
+        .parity_check(parity_check),
+        .data_out(data_out),
+        .parity_rx(rx_sync),
+        .parity_error(parity_error)
+    );
+
+endmodule
+
+
+
+
 //=======================synchronizer==================================
 module synchronizer (
   input clk,
@@ -61,7 +196,9 @@ module baud_gen #(
     input  wire clk,
     input  wire rst,
     input  wire baud_en,
-
+    input wire baud_restart,
+  
+  
     output reg  baud_tick,
     output reg  half_tick
 );
@@ -81,11 +218,15 @@ module baud_gen #(
             // Default outputs (1-clock pulses)
             baud_tick <= 1'b0;
             half_tick <= 1'b0;
+          
+           if (baud_restart) begin
+                counter <= 0;
+           end
 
-            if (baud_en) begin
+            else if (baud_en) begin
 
                 // Half-bit pulse
-                if (counter == (DIVIDER/2))
+              if (counter == (DIVIDER/2)-1)
                     half_tick <= 1'b1;
 
                 // Full-bit pulse
@@ -93,11 +234,12 @@ module baud_gen #(
                     baud_tick <= 1'b1;
                     counter   <= 0;
                 end
+              
                 else begin
                     counter <= counter + 1'b1;
                 end
-
             end
+          
             else begin
                 // Hold counter when receiver is idle
                 counter <= counter;
@@ -122,7 +264,8 @@ module uart_fsm(
   output reg shift_en,
   output reg bit_cnt_en,
   output reg data_valid,
-  output reg parity_check
+  output reg parity_check,
+  output reg baud_restart
 );
   localparam IDLE =  3'b000;
   localparam START = 3'b001;
@@ -239,6 +382,7 @@ module uart_fsm(
      bit_cnt_en = 0;
      data_valid = 0;
      parity_check = 0;
+     baud_restart = 0;
       case(state)
         IDLE:
           begin
@@ -247,6 +391,8 @@ module uart_fsm(
         START:
           begin
             baud_en = 1'b1;
+            if(half_tick && !rx_sync)
+                baud_restart = 1'b1;
           end
         DATA:
           begin
@@ -279,37 +425,32 @@ module bit_counter(
   input bit_cnt_en,
   
   output reg [2:0]bit_count,
-  output  reg bit_done
+  output  wire bit_done
 );
   always@(posedge clk)
     begin
       if(rst)
         begin
-          bit_count  <= 1'b0;
-          bit_done <= 1'b0;
+          bit_count  <= 3'd0;
         end
-      else
-        begin
-          if(bit_cnt_en)
+      else if(bit_cnt_en)
             begin
-              if(bit_count == 7)
+              if(bit_count == 3'd7)
                 begin
-                  bit_done <= 1'b1;
-                  bit_count <= 0;
+                  bit_count <= 3'd0;
+                  
                 end
               else
                 begin
-                  bit_count <= bit_count+1;
-                  bit_done <= 0;
+                  bit_count <= bit_count+1'b1;
+                  
                 end
             end
-          else
-            begin
-              bit_count <= bit_count;
-              bit_done  <= 0;
-            end
-        end
     end
+  
+  
+  assign bit_done = (bit_count == 3'd7);
+  
 endmodule
 //===============shift register========================
 module shift_reg(
